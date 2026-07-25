@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Robotic fan assembly — pick and place simulation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-viewport:#0a1420;
+    --bg-panel:#0d1826;
+    --bg-panel-alt:#132132;
+    --bg-row-hover:#16273b;
+    --line:#4fd1c5;
+    --line-dim:rgba(79,209,197,0.25);
+    --accent:#f2a63c;
+    --text-primary:#e6eaf0;
+    --text-secondary:#8a97ab;
+    --text-muted:#57647a;
+    --border:rgba(255,255,255,0.08);
+    --border-strong:rgba(79,209,197,0.3);
+    --font-sans:'IBM Plex Sans',sans-serif;
+    --font-mono:'IBM Plex Mono',monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;background:var(--bg-viewport);color:var(--text-primary);font-family:var(--font-sans);overflow:hidden;}
+  .app{display:flex;flex-direction:column;height:100vh;height:100dvh;}
+  .topbar{display:flex;align-items:baseline;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);flex-shrink:0;}
+  .topbar .eyebrow{font-family:var(--font-mono);font-size:11px;letter-spacing:0.12em;color:var(--line);text-transform:uppercase;}
+  .topbar h1{font-size:17px;font-weight:500;margin:4px 0 0;}
+  .topbar .readout{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);text-align:right;line-height:1.6;}
+  .topbar .readout span{color:var(--line);}
+  .main{flex:1;display:flex;min-height:0;}
+  .viewport{flex:1;position:relative;min-width:0;}
+  .viewport canvas{display:block;width:100%;height:100%;cursor:grab;}
+  .viewport.dragging canvas{cursor:grabbing;}
+  .hint{position:absolute;left:20px;bottom:16px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);letter-spacing:0.02em;pointer-events:none;}
+  .callout{position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:6px 10px;background:var(--bg-panel);border:1px solid var(--border-strong);border-radius:2px;font-family:var(--font-mono);font-size:11px;white-space:nowrap;opacity:0;transition:opacity .15s;}
+  .callout.visible{opacity:1;}
+  .callout .code{color:var(--line);margin-right:6px;}
+  .sidebar{width:300px;flex-shrink:0;border-left:1px solid var(--border);background:var(--bg-panel);display:flex;flex-direction:column;min-height:0;}
+  .sidebar-header{padding:14px 16px 10px;font-family:var(--font-mono);font-size:11px;letter-spacing:0.1em;color:var(--text-muted);text-transform:uppercase;border-bottom:1px solid var(--border);flex-shrink:0;}
+  .checklist{list-style:none;margin:0;padding:6px;overflow-y:auto;flex:0 0 auto;max-height:300px;border-bottom:1px solid var(--border);}
+  .chk-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;background:none;border:none;border-radius:4px;color:var(--text-secondary);font-family:var(--font-sans);font-size:13px;text-align:left;cursor:pointer;}
+  .chk-item:hover{background:var(--bg-row-hover);color:var(--text-primary);}
+  .chk-item.current{background:var(--bg-row-hover);color:var(--text-primary);}
+  .status-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;border:1.5px solid var(--text-muted);background:transparent;}
+  .status-dot.current{background:var(--accent);border-color:var(--accent);}
+  .status-dot.done{background:var(--line);border-color:var(--line);}
+  .chk-item .swatch{width:9px;height:9px;border-radius:2px;flex-shrink:0;}
+  .chk-item .code{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);flex-shrink:0;width:22px;}
+  .chk-item.current .code{color:var(--line);}
+  .detail{padding:16px;overflow-y:auto;flex:1;min-height:0;}
+  .detail .code{font-family:var(--font-mono);font-size:11px;color:var(--line);letter-spacing:0.08em;}
+  .detail h2{font-size:15px;font-weight:500;margin:6px 0 8px;}
+  .detail p{font-size:13px;line-height:1.6;color:var(--text-secondary);margin:0;}
+  .controls{display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid var(--border);flex-shrink:0;background:var(--bg-panel);flex-wrap:wrap;}
+  .playbar-btn{font-family:var(--font-mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--text-secondary);background:none;border:1px solid var(--border);border-radius:4px;padding:8px 14px;cursor:pointer;flex-shrink:0;}
+  .playbar-btn:hover{color:var(--text-primary);border-color:var(--border-strong);}
+  .playbar-btn.primary{color:var(--text-primary);border-color:var(--line-dim);background:rgba(79,209,197,0.08);}
+  .speed-group{display:flex;gap:4px;flex-shrink:0;}
+  .speed-btn{font-family:var(--font-mono);font-size:10px;padding:6px 9px;border-radius:4px;border:1px solid var(--border);background:none;color:var(--text-muted);cursor:pointer;}
+  .speed-btn.active{color:var(--text-primary);border-color:var(--line-dim);background:rgba(79,209,197,0.1);}
+  .progress-wrap{flex:1;display:flex;align-items:center;gap:10px;min-width:180px;}
+  .progress-track{flex:1;height:4px;background:var(--bg-panel-alt);border-radius:2px;position:relative;cursor:pointer;}
+  .progress-fill{position:absolute;left:0;top:0;height:100%;background:var(--line);border-radius:2px;width:0%;}
+  .progress-label{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0;}
+  button:focus-visible,.chk-item:focus-visible{outline:2px solid var(--line);outline-offset:2px;}
+  @media (max-width: 760px){
+    .main{flex-direction:column;}
+    .sidebar{width:100%;border-left:none;border-top:1px solid var(--border);max-height:40vh;}
+    .topbar .readout{display:none;}
+    .controls{gap:10px;}
+    .progress-wrap{order:5;width:100%;min-width:0;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div>
+      <div class="eyebrow">Automated pick and place · cycle simulation</div>
+      <h1>Robotic fan assembly</h1>
+    </div>
+    <div class="readout">AZ <span id="azVal">000</span>°&nbsp;&nbsp;EL <span id="elVal">000</span>°</div>
+  </div>
+  <div class="main">
+    <div class="viewport" id="viewport">
+      <div class="hint">drag to rotate · scroll to zoom · click a part</div>
+      <div class="callout" id="callout"><span class="code" id="calloutCode"></span><span id="calloutName"></span></div>
+    </div>
+    <div class="sidebar">
+      <div class="sidebar-header">Assembly sequence</div>
+      <ul class="checklist" id="checklist"></ul>
+      <div class="detail" id="detail">
+        <div class="code">STANDBY</div>
+        <h2>Robot ready</h2>
+        <p>The gantry robot lifts each part from the supply rail and lowers it into the growing assembly, in order.</p>
+      </div>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="playbar-btn primary" id="playBtn">Pause</button>
+    <button class="playbar-btn" id="restartBtn">Restart</button>
+    <div class="speed-group">
+      <button class="speed-btn active" data-speed="1">1×</button>
+      <button class="speed-btn" data-speed="2">2×</button>
+      <button class="speed-btn" data-speed="4">4×</button>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-track" id="progressTrack"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-label" id="progressLabel">step 1 / 8</div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  const COLORS = {
+    motor: 0x3c4c5e, coupling: 0xf2a63c, gearbox: 0x2a3644, shaft: 0xb9c2cc,
+    shroud: 0x9fb4c2, hub: 0x2a3038, blades: 0x3fa9a0, cap: 0x3a4048
+  };
+
+  const STAGE_ORDER = ['motor','coupling','gearbox','shaft','shroud','hub','blades','cap'];
+  const PART_META = {
+    motor:   {code:'P01', name:'Drive motor', desc:'Supplies rotational power to the drive train. Mounted vertically at the base, typically rated 15 to 200 kW.'},
+    coupling:{code:'P02', name:'Flexible coupling', desc:'Transmits torque from the motor to the gearbox input while absorbing minor misalignment and shock loads.'},
+    gearbox: {code:'P03', name:'Right-angle gearbox', desc:'Steps the motor speed down to the slow, high-torque rotation the blades need, typically a 6:1 to 12:1 ratio.'},
+    shaft:   {code:'P04', name:'Drive shaft', desc:'Carries torque from the gearbox output up through the fan cylinder to the hub.'},
+    shroud:  {code:'P05', name:'Fan cylinder / stack', desc:'Lowered around the shaft first, so it is already in place before the hub and blades are fitted.'},
+    hub:     {code:'P06', name:'Fan hub', desc:'Central housing that holds each blade root and, on adjustable-pitch fans, the blade pitch mechanism.'},
+    blades:  {code:'P07', name:'Fan blades (×6)', desc:'Preassembled as a set and lowered onto the hub as one fixture in this sequence.'},
+    cap:     {code:'P08', name:'Hub cap', desc:'Aerodynamic cover that seals the top of the hub and sheds rainwater away from the bearings below.'}
+  };
+
+  const H = { motor:1.1, coupling:0.25, gearbox:0.65, shaft:1.3, hub:0.42, cap:0.38 };
+  const STACK_CHAIN = ['motor','coupling','gearbox','shaft','hub','cap'];
+  const ASM_Y = {};
+  (function(){
+    let cum = 0;
+    STACK_CHAIN.forEach(function(k){ ASM_Y[k] = cum + H[k]/2; cum += H[k]; });
+  })();
+  ASM_Y.blades = ASM_Y.hub;
+  ASM_Y.shroud = ASM_Y.hub;
+
+  const STAGE_GRAB_Y = {
+    motor: 0.25+H.motor/2, coupling:0.25+H.coupling/2, gearbox:0.25+H.gearbox/2,
+    shaft:0.25+H.shaft/2, shroud:0.25+0.4, hub:0.25+H.hub/2, blades:0.25+0.09, cap:0.25+H.cap/2
+  };
+
+  const ASM_Z = -3.5;
+  const STAGE_Z = {};
+  STAGE_ORDER.forEach(function(id,i){ STAGE_Z[id] = -1.7 + i*0.75; });
+  const RAIL_Y = 4.6, HOVER_Y = 4.35;
+
+  const viewportEl = document.getElementById('viewport');
+  const scene = new THREE.Scene();
+
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  const camDir = new THREE.Vector3(7, 4, 5.5).normalize();
+  let camDist = new THREE.Vector3(7,4,5.5).length();
+  const camTarget = new THREE.Vector3(0, 2.0, 0);
+  function placeCamera(){
+    camera.position.copy(camDir).multiplyScalar(camDist);
+    camera.lookAt(camTarget);
+  }
+  placeCamera();
+
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setClearColor(0x0a1420, 1);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  viewportEl.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+  scene.add(new THREE.HemisphereLight(0x9fc7e6, 0x0a1420, 0.55));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+  keyLight.position.set(5, 8, 4);
+  scene.add(keyLight);
+  const fillLight = new THREE.DirectionalLight(0x8fb8d6, 0.4);
+  fillLight.position.set(-6, 3, -3);
+  scene.add(fillLight);
+
+  scene.add(new THREE.GridHelper(12, 12, 0x1d3a44, 0x142530));
+
+  const rig = new THREE.Group();
+  scene.add(rig);
+
+  function stdMat(hex){ return new THREE.MeshStandardMaterial({color:hex, metalness:0.35, roughness:0.55}); }
+
+  const partRuntime = {};
+  function makePart(id, meshes){
+    const group = new THREE.Group();
+    meshes.forEach(function(m){ m.userData.partId = id; group.add(m); });
+    rig.add(group);
+    partRuntime[id] = {group:group, meshes:meshes, meta:PART_META[id], status:'pending'};
+    return group;
+  }
+
+  makePart('motor', [new THREE.Mesh(new THREE.CylinderGeometry(0.46,0.49,H.motor,24), stdMat(COLORS.motor))]);
+  makePart('coupling', [new THREE.Mesh(new THREE.CylinderGeometry(0.27,0.27,H.coupling,20), stdMat(COLORS.coupling))]);
+
+  (function(){
+    const mat = stdMat(COLORS.gearbox);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.85,H.gearbox,0.85), mat);
+    const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.18,0.14,16), mat);
+    flange.position.set(0, H.gearbox/2+0.07, 0);
+    makePart('gearbox', [body, flange]);
+  })();
+
+  makePart('shaft', [new THREE.Mesh(new THREE.CylinderGeometry(0.10,0.10,H.shaft,16), new THREE.MeshStandardMaterial({color:COLORS.shaft, metalness:0.7, roughness:0.3}))]);
+  makePart('hub', [new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.46,H.hub,20), stdMat(COLORS.hub))]);
+  makePart('cap', [new THREE.Mesh(new THREE.ConeGeometry(0.42,H.cap,20), stdMat(COLORS.cap))]);
+
+  (function(){
+    const mat = new THREE.MeshStandardMaterial({color:COLORS.blades, metalness:0.3, roughness:0.5, side:THREE.DoubleSide});
+    const hubR=0.44, bladeLen=1.05, chordRoot=0.28, chordTip=0.12, thickness=0.045;
+    const shape = new THREE.Shape();
+    shape.moveTo(hubR, -chordRoot/2);
+    shape.lineTo(hubR, chordRoot/2);
+    shape.lineTo(hubR+bladeLen, chordTip/2);
+    shape.lineTo(hubR+bladeLen, -chordTip/2);
+    shape.lineTo(hubR, -chordRoot/2);
+    const bladeGeo = new THREE.ExtrudeGeometry(shape, {depth:thickness, bevelEnabled:false});
+    bladeGeo.translate(0,0,-thickness/2);
+    bladeGeo.rotateX(-Math.PI/2);
+    const pitchAngle = THREE.MathUtils.degToRad(16);
+    const bladeMeshes = [];
+    const bladesTop = new THREE.Group();
+    for(let i=0;i<6;i++){
+      const angle = i*(Math.PI*2/6);
+      const bm = new THREE.Mesh(bladeGeo, mat);
+      bm.rotation.x = pitchAngle;
+      const holder = new THREE.Group();
+      holder.rotation.y = angle;
+      holder.add(bm);
+      bladesTop.add(holder);
+      bladeMeshes.push(bm);
+    }
+    bladeMeshes.forEach(function(m){ m.userData.partId='blades'; });
+    rig.add(bladesTop);
+    partRuntime.blades = {group:bladesTop, meshes:bladeMeshes, meta:PART_META.blades, status:'pending'};
+  })();
+
+  makePart('shroud', [new THREE.Mesh(new THREE.CylinderGeometry(1.55,1.55,0.8,36,1,true), new THREE.MeshStandardMaterial({color:COLORS.shroud, metalness:0.2, roughness:0.6, transparent:true, opacity:0.22, side:THREE.DoubleSide}))]);
+
+  const STAGE_POS = {};
+  STAGE_ORDER.forEach(function(id){ STAGE_POS[id] = new THREE.Vector3(0, STAGE_GRAB_Y[id], STAGE_Z[id]); });
+  const ASSEMBLY_POS = {};
+  STAGE_ORDER.forEach(function(id){ ASSEMBLY_POS[id] = new THREE.Vector3(0, ASM_Y[id], ASM_Z); });
+
+  STAGE_ORDER.forEach(function(id){ partRuntime[id].group.position.copy(STAGE_POS[id]); });
+
+  STAGE_ORDER.forEach(function(id){
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.34,0.36,0.25,20), stdMat(0x18232f));
+    ped.position.set(0, 0.125, STAGE_Z[id]);
+    rig.add(ped);
+  });
+
+  (function(){
+    const railMat = stdMat(0x22303e);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.22,8.4), railMat);
+    rail.position.set(0, RAIL_Y, 0.3);
+    rig.add(rail);
+    [-4.0, 4.4].forEach(function(z){
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.24,RAIL_Y,0.24), railMat);
+      col.position.set(0, RAIL_Y/2, z);
+      rig.add(col);
+    });
+  })();
+
+  const carriage = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.3,0.55), stdMat(0x2a3644));
+  rig.add(carriage);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,1,10), new THREE.MeshStandardMaterial({color:0xb9c2cc, metalness:0.6, roughness:0.35}));
+  rig.add(mast);
+  const gripperGroup = new THREE.Group();
+  const gripperHousing = new THREE.Mesh(new THREE.BoxGeometry(0.32,0.16,0.32), stdMat(0x2a3644));
+  gripperGroup.add(gripperHousing);
+  const prongMat = new THREE.MeshStandardMaterial({color:0xf2a63c, metalness:0.4, roughness:0.4});
+  const prongL = new THREE.Mesh(new THREE.BoxGeometry(0.06,0.32,0.14), prongMat);
+  const prongR = new THREE.Mesh(new THREE.BoxGeometry(0.06,0.32,0.14), prongMat);
+  prongL.position.y = -0.2; prongR.position.y = -0.2;
+  gripperGroup.add(prongL, prongR);
+  rig.add(gripperGroup);
+
+  function updateGantry(z, topY, bottomY, openAmt){
+    carriage.position.set(0, RAIL_Y-0.05, z);
+    const len = Math.max(0.02, topY-bottomY);
+    mast.position.set(0, (topY+bottomY)/2, z);
+    mast.scale.y = len;
+    gripperGroup.position.set(0, bottomY, z);
+    const spread = THREE.MathUtils.lerp(0.05, 0.15, openAmt);
+    prongL.position.x = -spread;
+    prongR.position.x = spread;
+  }
+
+  const DURS = {moveToStage:1.1, descendGrab:0.5, liftAfterGrab:0.4, moveToAssembly:1.1, descendPlace:0.5, releaseLift:0.35};
+  const SUBPHASES = ['moveToStage','descendGrab','liftAfterGrab','moveToAssembly','descendPlace','releaseLift'];
+  const timeline = [];
+  const STEP_START_TIME = [];
+  (function(){
+    let cursor = 0;
+    STAGE_ORDER.forEach(function(partId, stepIdx){
+      STEP_START_TIME[stepIdx] = cursor;
+      SUBPHASES.forEach(function(name){
+        const dur = DURS[name];
+        timeline.push({partId:partId, stepIdx:stepIdx, name:name, start:cursor, end:cursor+dur});
+        cursor += dur;
+      });
+    });
+  })();
+  const TOTAL_DURATION = timeline[timeline.length-1].end;
+
+  function ease(t){ return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+  function lerp(a,b,t){ return a+(b-a)*t; }
+
+  function findActive(t){
+    for(let i=0;i<timeline.length;i++){
+      const e = timeline[i];
+      if(t>=e.start && t<e.end) return e;
+    }
+    return timeline[timeline.length-1];
+  }
+
+  const carryDrop = 0.08;
+
+  function computeVisualState(t){
+    t = THREE.MathUtils.clamp(t, 0, TOTAL_DURATION);
+    const active = findActive(t);
+    let localT = (active.end>active.start) ? (t-active.start)/(active.end-active.start) : 1;
+    if(t>=TOTAL_DURATION) localT = 1;
+    localT = THREE.MathUtils.clamp(localT,0,1);
+    const eT = ease(localT);
+
+    STAGE_ORDER.forEach(function(id, idx){
+      if(idx < active.stepIdx){
+        partRuntime[id].group.position.copy(ASSEMBLY_POS[id]);
+        partRuntime[id].status = 'done';
+      } else if(idx > active.stepIdx){
+        partRuntime[id].group.position.copy(STAGE_POS[id]);
+        partRuntime[id].status = 'pending';
+      }
+    });
+
+    const id = active.partId;
+    partRuntime[id].status = 'current';
+    const stageZ = STAGE_Z[id], stageY = STAGE_GRAB_Y[id];
+    const asmY = ASM_Y[id];
+    let carriageZ, gripperY, gripperOpen;
+
+    switch(active.name){
+      case 'moveToStage':
+        carriageZ = lerp(ASM_Z, stageZ, eT);
+        gripperY = HOVER_Y;
+        gripperOpen = 1;
+        partRuntime[id].group.position.copy(STAGE_POS[id]);
+        break;
+      case 'descendGrab':
+        carriageZ = stageZ;
+        gripperY = lerp(HOVER_Y, stageY, eT);
+        gripperOpen = lerp(1,0,eT);
+        partRuntime[id].group.position.copy(STAGE_POS[id]);
+        break;
+      case 'liftAfterGrab':
+        carriageZ = stageZ;
+        gripperY = lerp(stageY, HOVER_Y, eT);
+        gripperOpen = 0;
+        partRuntime[id].group.position.set(0, gripperY - carryDrop, carriageZ);
+        break;
+      case 'moveToAssembly':
+        carriageZ = lerp(stageZ, ASM_Z, eT);
+        gripperY = HOVER_Y;
+        gripperOpen = 0;
+        partRuntime[id].group.position.set(0, gripperY - carryDrop, carriageZ);
+        break;
+      case 'descendPlace':
+        carriageZ = ASM_Z;
+        gripperY = lerp(HOVER_Y, asmY, eT);
+        gripperOpen = lerp(0,1,eT);
+        partRuntime[id].group.position.set(0, gripperY - carryDrop, carriageZ);
+        break;
+      case 'releaseLift':
+        carriageZ = ASM_Z;
+        gripperY = lerp(asmY, HOVER_Y, eT);
+        gripperOpen = 1;
+        partRuntime[id].group.position.copy(ASSEMBLY_POS[id]);
+        break;
+    }
+    updateGantry(carriageZ, RAIL_Y-0.05, gripperY, gripperOpen);
+    return active;
+  }
+
+  const checklistEl = document.getElementById('checklist');
+  const detailEl = document.getElementById('detail');
+  const progressFillEl = document.getElementById('progressFill');
+  const progressLabelEl = document.getElementById('progressLabel');
+  let selectedForDetail = null;
+
+  function hexStr(n){ return '#' + n.toString(16).padStart(6,'0'); }
+
+  const chkItemEls = {};
+  STAGE_ORDER.forEach(function(id, idx){
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.className = 'chk-item';
+    btn.innerHTML = '<span class="status-dot" id="dot-'+id+'"></span>'+
+                     '<span class="swatch" style="background:'+hexStr(COLORS[id])+'"></span>'+
+                     '<span class="code">'+PART_META[id].code+'</span>'+
+                     '<span>'+PART_META[id].name+'</span>';
+    btn.addEventListener('click', function(){
+      t = STEP_START_TIME[idx];
+      showDetail(id);
+    });
+    li.appendChild(btn);
+    checklistEl.appendChild(li);
+    chkItemEls[id] = btn;
+  });
+
+  function showDetail(id){
+    selectedForDetail = id;
+    const meta = PART_META[id];
+    detailEl.innerHTML = '<div class="code">'+meta.code+'</div><h2>'+meta.name+'</h2><p>'+meta.desc+'</p>';
+  }
+
+  function refreshChecklistUI(activeStepIdx){
+    STAGE_ORDER.forEach(function(id, idx){
+      const dot = document.getElementById('dot-'+id);
+      const item = chkItemEls[id];
+      dot.classList.remove('current','done');
+      item.classList.remove('current');
+      if(idx < activeStepIdx){ dot.classList.add('done'); }
+      else if(idx === activeStepIdx){ dot.classList.add('current'); item.classList.add('current'); }
+    });
+  }
+
+  const pickables = [];
+  Object.values(partRuntime).forEach(function(p){ pickables.push.apply(pickables, p.meshes); });
+
+  let isDown=false, lastX=0, lastY=0, moved=0;
+  viewportEl.addEventListener('pointerdown', function(e){
+    isDown=true; lastX=e.clientX; lastY=e.clientY; moved=0;
+    viewportEl.classList.add('dragging');
+    viewportEl.setPointerCapture(e.pointerId);
+  });
+  viewportEl.addEventListener('pointermove', function(e){
+    if(!isDown) return;
+    const dx=e.clientX-lastX, dy=e.clientY-lastY;
+    moved += Math.abs(dx)+Math.abs(dy);
+    rig.rotation.y += dx*0.008;
+    rig.rotation.x = THREE.MathUtils.clamp(rig.rotation.x + dy*0.008, -1.0, 1.0);
+    lastX=e.clientX; lastY=e.clientY;
+    updateReadout();
+  });
+  function endDrag(e){
+    if(!isDown) return;
+    isDown=false;
+    viewportEl.classList.remove('dragging');
+    if(moved<6) handleClick(e);
+  }
+  viewportEl.addEventListener('pointerup', endDrag);
+  viewportEl.addEventListener('pointerleave', function(e){ if(isDown) endDrag(e); });
+
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  function handleClick(e){
+    const rect = viewportEl.getBoundingClientRect();
+    ndc.x = ((e.clientX-rect.left)/rect.width)*2-1;
+    ndc.y = -((e.clientY-rect.top)/rect.height)*2+1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(pickables, false);
+    if(hits.length) showDetail(hits[0].object.userData.partId);
+  }
+
+  viewportEl.addEventListener('wheel', function(e){
+    e.preventDefault();
+    camDist = THREE.MathUtils.clamp(camDist + e.deltaY*0.01, 5, 15);
+    placeCamera();
+  }, {passive:false});
+
+  const azValEl = document.getElementById('azVal');
+  const elValEl = document.getElementById('elVal');
+  function updateReadout(){
+    const az = ((THREE.MathUtils.radToDeg(rig.rotation.y)%360)+360)%360;
+    const el = THREE.MathUtils.radToDeg(rig.rotation.x);
+    azValEl.textContent = az.toFixed(0).padStart(3,'0');
+    elValEl.textContent = el.toFixed(0).padStart(3,'0');
+  }
+
+  const calloutEl = document.getElementById('callout');
+  const calloutCode = document.getElementById('calloutCode');
+  const calloutName = document.getElementById('calloutName');
+  const projVec = new THREE.Vector3();
+  function updateCallout(){
+    if(!selectedForDetail){ calloutEl.classList.remove('visible'); return; }
+    const obj = partRuntime[selectedForDetail].meshes[0];
+    obj.updateWorldMatrix(true,false);
+    projVec.setFromMatrixPosition(obj.matrixWorld);
+    projVec.project(camera);
+    if(projVec.z>1){ calloutEl.classList.remove('visible'); return; }
+    const rect = viewportEl.getBoundingClientRect();
+    const x = (projVec.x*0.5+0.5)*rect.width;
+    const y = (-projVec.y*0.5+0.5)*rect.height - 14;
+    calloutEl.style.left = x+'px';
+    calloutEl.style.top = y+'px';
+    calloutCode.textContent = PART_META[selectedForDetail].code;
+    calloutName.textContent = PART_META[selectedForDetail].name;
+    calloutEl.classList.add('visible');
+  }
+
+  let t = 0;
+  let isPlaying = true;
+  let speed = 1;
+  let lastFrameTime = performance.now();
+
+  const playBtn = document.getElementById('playBtn');
+  playBtn.addEventListener('click', function(){
+    isPlaying = !isPlaying;
+    playBtn.textContent = isPlaying ? 'Pause' : 'Play';
+    lastFrameTime = performance.now();
+  });
+  document.getElementById('restartBtn').addEventListener('click', function(){
+    t = 0; isPlaying = true; playBtn.textContent = 'Pause';
+    lastFrameTime = performance.now();
+  });
+  document.querySelectorAll('.speed-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.speed-btn').forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      speed = parseFloat(btn.getAttribute('data-speed'));
+    });
+  });
+  const progressTrackEl = document.getElementById('progressTrack');
+  progressTrackEl.addEventListener('click', function(e){
+    const rect = progressTrackEl.getBoundingClientRect();
+    const frac = THREE.MathUtils.clamp((e.clientX-rect.left)/rect.width, 0, 1);
+    t = frac*TOTAL_DURATION;
+  });
+
+  function onResize(){
+    const w = viewportEl.clientWidth, h = viewportEl.clientHeight;
+    if(w===0||h===0) return;
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w,h);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  }
+  window.addEventListener('resize', onResize);
+  onResize();
+
+  function animate(now){
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now-lastFrameTime)/1000);
+    lastFrameTime = now;
+    if(isPlaying){
+      t += dt*speed;
+      if(t>=TOTAL_DURATION){ t=TOTAL_DURATION; isPlaying=false; playBtn.textContent='Play'; }
+    }
+    const active = computeVisualState(t);
+    refreshChecklistUI(active.stepIdx);
+    progressFillEl.style.width = (t/TOTAL_DURATION*100).toFixed(1)+'%';
+    progressLabelEl.textContent = 'step '+(active.stepIdx+1)+' / '+STAGE_ORDER.length;
+    updateCallout();
+    renderer.render(scene, camera);
+  }
+  updateReadout();
+  lastFrameTime = performance.now();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
